@@ -2,7 +2,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 
   # define the name that a user will see
   def name
-    return "Add Central Electric Thermal Storage V2"
+    return "Add Central Electric Thermal Storage"
   end
   # human readable description
   def description
@@ -20,7 +20,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 
 	# Enter device name / number
 	atc_name = OpenStudio::Measure::OSArgument.makeStringArgument('atc_name', true)
-	atc_name.setDisplayName('Enter device name and number ')
+	atc_name.setDisplayName('Enter device name and number')
 	atc_name.setDescription('This is the unique identifier of the device. Use distinct names.')
   atc_name.setDefaultValue('ETS1')
   args << atc_name
@@ -471,8 +471,8 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	oa_dbt_sen.setName("#{my_atc.name}_t_ext")
   oa_dbt_sen.setKeyName('Environment')
 
-	# Building power sensor (Electric consumption other than ETS)
-  elec_dmd_sen = OpenStudio::Model::EnergyManagementSystemSensor.new(model, 'Facility Total Building Electricity Demand Rate')
+	
+  elec_dmd_sen = OpenStudio::Model::EnergyManagementSystemSensor.new(model, 'Facility Total Electricity Demand Rate')
 	elec_dmd_sen.setName("#{my_atc.name}_p_bat")
   elec_dmd_sen.setKeyName('Whole Building')
 
@@ -561,6 +561,12 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	oa_dbt_trend = OpenStudio::Model::EnergyManagementSystemTrendVariable.new(model, oa_dbt_sen)
 	oa_dbt_trend.setName("#{my_atc.name}_t_ext_past")
   oa_dbt_trend.setNumberOfTimestepsToBeLogged(144)
+  
+  
+  # Create new EnergyManagementSystem:TrendVariable object to hold the  ETS electric demand history
+	elec_cons_trend = OpenStudio::Model::EnergyManagementSystemTrendVariable.new(model, storage_electric_pwr)
+  elec_cons_trend.setName("#{my_atc.name}_patc_trend")
+  elec_cons_trend.setNumberOfTimestepsToBeLogged(144)
   #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
                                                                                                 # Create initilization program
   #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
@@ -617,10 +623,12 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
   initpcm.setName("#{my_atc.name}_ThermElect_Init_Programs")
   initpcm.setCallingPoint('UserDefinedComponentModel')
   initpcm.addProgram(initprogram)
+# SET #{building_power_dmd.name} = @Trendaverage #{elec_demand_trend.name} 144 
+  #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
+	                                                                                                              # Create simulation program SET #{building_power_dmd.name} = @Trendaverage #{elec_demand_trend.name} 6
+  #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
+  
 
-  #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
-	                                                                                                              # Create simulation program
-  #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
 
 	simprogram = OpenStudio::Model::EnergyManagementSystemProgram.new(model)
     simprogram.setName("#{my_atc.name}_SimATCThermElectModel")
@@ -646,7 +654,12 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	SET #{systimestep.name} = SystemTimeStep
 	SET #{prevtimestependtime.name} = CurrentTime
 	SEt #{prevtimestepbegintime.name} = CurrentTime - SystemTimeStep
-	SET #{building_power_dmd.name} = @Trendaverage #{elec_dmd_sen.name} 2
+	
+	SET pfacility = @Trendaverage #{elec_demand_trend.name} 1
+	SET patc = @Trendaverage #{elec_cons_trend.name} 1
+	
+	SET #{building_power_dmd.name} = pfacility - patc
+	
 	SET #{maximum_building_power.name} = #{p_max_sen.name}
 	SET #{available_charging_power.name} = #{maximum_building_power.name} - #{building_power_dmd.name}
 	SET alphaavail = #{available_charging_power.name}/#{atc_nameplate_power.name}
@@ -656,7 +669,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	   SET #{cont_output_init.name} = 0
 	ENDIF
 
-  SET text = @TrendMin #{oa_dbt_trend.name} 96
+    SET text = @TrendMin #{oa_dbt_trend.name} 96
 	SET tmax = #{maximum_brick_temp.name}
 	SET tmin = #{minimum_brick_temp.name}
 	SET textmin = #{minimum_outdoor_temp.name}
@@ -672,7 +685,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 
 	SET #{cont_prop_gain.name} = 0.008
 	SET #{cont_prop_offset.name} = 0.1
-
+	
 	SET #{brick_setpoint_error.name} = #{brick_target_core_temp.name} - #{brick_init_temp.name}
 	SET #{cont_prop_sig_init.name} = #{cont_prop_gain.name} * #{brick_setpoint_error.name} + #{cont_prop_offset.name}
 	IF #{cont_prop_sig_init.name} > 1
@@ -680,8 +693,9 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	ELSEIF #{cont_prop_sig_init.name} < 0
 	   SET #{cont_prop_sig_init.name} = 0
 	ENDIF
-
-	SET #{cont_prop_cont_sig_fin.name} = @MIN #{cont_output_init.name} #{cont_prop_sig_init.name}
+	SET #{cont_prop_cont_sig_fin.name} = @MIN #{cont_output_init.name} #{cont_prop_sig_init.name} 
+	
+	
 	SET #{cont_output_fin.name} = @MAX 0 #{cont_prop_cont_sig_fin.name}
 
   SET #{atc_charging_auth.name} = #{aut_char_sen.name}
@@ -826,6 +840,19 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
   v = OpenStudio::Model::OutputVariable.new("#{eout_maximum_building_power.name}", model)
   v.setName("#{eout_maximum_building_power.name}")
   v.setReportingFrequency(report_freq)
+
+# current dmd 
+ # Current dmd 
+  eout_curr_building_power= OpenStudio::Model::EnergyManagementSystemOutputVariable.new(model, maximum_building_power)
+  eout_curr_building_power.setName("#{my_atc.name}_Current_dmd")
+   eout_curr_building_power.setEMSVariableName("#{building_power_dmd.name}")
+    eout_curr_building_power.setUnits("W")
+    eout_curr_building_power.setTypeOfDataInVariable("Averaged")
+    eout_curr_building_power.setUpdateFrequency("SystemTimeStep")
+  v = OpenStudio::Model::OutputVariable.new("#{  eout_curr_building_power.name}", model)
+  v.setName("#{eout_curr_building_power.name}")
+  v.setReportingFrequency(report_freq)
+
 
   # Available charging power
   eout_available_charging_power = OpenStudio::Model::EnergyManagementSystemOutputVariable.new(model, available_charging_power)
@@ -990,53 +1017,53 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
                                                                               # PLANT EQUIPMENT OPERATION SCHEMES
 #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
 
-	# retrieve all electric thermal storage devices in the model # these could be identified from their unique type :PlantComponentUserDefined and a prefix "SimETS"
-	pcudobjects = model.getPlantComponentUserDefineds
-	electric_thermal_storage_equipment_list = []
+	# # retrieve all electric thermal storage devices in the model # these could be identified from their unique type :PlantComponentUserDefined and a prefix "SimETS"
+	# pcudobjects = model.getPlantComponentUserDefineds
+	# electric_thermal_storage_equipment_list = []
 
-	if !pcudobjects.empty?
-		pcudobjects.each do |object|
-		parts = object.name.to_s.split(/_/, 2)
-		identifier = parts[0]
-		if identifier == "SimETS"
-			electric_thermal_storage_equipment_list.push(object)
-		end
-		end
+	# if !pcudobjects.empty?
+		# pcudobjects.each do |object|
+		# parts = object.name.to_s.split(/_/, 2)
+		# identifier = parts[0]
+		# if identifier == "SimETS"
+			# electric_thermal_storage_equipment_list.push(object)
+		# end
+		# end
 
-	end
+	# end
 
-	highest_priority_equipment =[] # these refer to electric boilers
-	lowest_priority_equipment=[]   # these refer to fossil fuel fired boilers
+	# highest_priority_equipment =[] # these refer to electric boilers
+	# lowest_priority_equipment=[]   # these refer to fossil fuel fired boilers
 
-	if !boilers.empty?
-		boilers.each do |b|
-			if  b.fuelType() == 'Electricity'
-				highest_priority_equipment.push(b)
-			else
-				lowest_priority_equipment.push(b)
-			end
-		end
-	end
+	# if !boilers.empty?
+		# boilers.each do |b|
+			# if  b.fuelType() == 'Electricity'
+				# highest_priority_equipment.push(b)
+			# else
+				# lowest_priority_equipment.push(b)
+			# end
+		# end
+	# end
 
 
-  htg_op_scheme = OpenStudio::Model::PlantEquipmentOperationHeatingLoad.new(model)
+  # htg_op_scheme = OpenStudio::Model::PlantEquipmentOperationHeatingLoad.new(model)
 
-	# Add highest priority equipment first
-	highest_priority_equipment.each do |equip|
-	htg_op_scheme.addEquipment(1000000000, equip)
-	end
+	# # Add highest priority equipment first
+	# highest_priority_equipment.each do |equip|
+	# htg_op_scheme.addEquipment(1000000000, equip)
+	# end
 
-	# Add ETS devices
-	electric_thermal_storage_equipment_list.each do |equip|
-	htg_op_scheme.addEquipment(1000000000, equip)
-	end
+	# # Add ETS devices
+	# electric_thermal_storage_equipment_list.each do |equip|
+	# htg_op_scheme.addEquipment(1000000000, equip)
+	# end
 
-	# Add lowest priority equipment last
-	lowest_priority_equipment.each do |equip|
-	htg_op_scheme.addEquipment(1000000000, equip)
-	end
+	# # Add lowest priority equipment last
+	# lowest_priority_equipment.each do |equip|
+	# htg_op_scheme.addEquipment(1000000000, equip)
+	# end
 
-  user_selected_loop.setPlantEquipmentOperationHeatingLoad(htg_op_scheme)
+  # user_selected_loop.setPlantEquipmentOperationHeatingLoad(htg_op_scheme)
 
     return true
   end # end the run method
