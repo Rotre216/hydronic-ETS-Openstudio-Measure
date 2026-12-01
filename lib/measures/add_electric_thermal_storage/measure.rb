@@ -745,13 +745,19 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	SET #{max_brick_heating_capacity.name} = #{cap_max_act.name}
 	SET #{load_req_ets.name} = #{load_int_var.name}
 
+	IF (#{load_int_var.name} <= 0 || #{atc_discharging_auth.name} == 0) !make sure no heating occurs when load is non-positive or discharging is not authorized
   	SET #{mdot_req_act.name} = 0
   	SET #{storage_heating_pwr.name} = 0
   	SET #{tout_act.name} = #{tin_int_var.name}
 	ELSE
   	SET #{mdot_req_act.name} = #{mass_Flow_Rate}
-  	SET #{storage_heating_pwr.name} = #{atc_discharging_auth.name} * (@MIN #{cap_max_act.name} #{load_int_var.name})
-  	SET #{tout_act.name} = #{tin_int_var.name} + #{storage_heating_pwr.name}/(#{mdot_req_act.name}*hw_cp)
+  	IF #{mdot_int_var.name} > 0
+  	SET #{storage_heating_pwr.name} = @MIN #{cap_max_act.name} #{load_int_var.name}
+  	SET #{tout_act.name} = #{tin_int_var.name} + #{storage_heating_pwr.name}/(#{mdot_int_var.name}*hw_cp) !Use actual mass flow rate through the device for coherence with in series configuration
+  	ELSE
+  	SET #{storage_heating_pwr.name} = 0
+  	SET #{tout_act.name} = #{tin_int_var.name}
+  	ENDIF
 	ENDIF
 
 	SET #{storage_heating_ener.name} = #{storage_heating_pwr.name} * SystemTimeStep * 3600
