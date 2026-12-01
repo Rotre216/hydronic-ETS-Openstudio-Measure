@@ -597,6 +597,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	SET #{minimum_brick_temp.name} = #{storage_Temperature_Low_Limit}
 	SET #{maximum_outdoor_temp.name} = #{maximum_Outdoor_Temperature}
 	SET #{minimum_outdoor_temp.name} = #{minimum_Outdoor_Temperature}
+	SET #{tout_max_act.name} = 95.0
   SET #{average_brick_temp.name} = #{brick_init_temp.name}
   SET #{brick_temp_trend.name} = #{brick_init_temp.name}
   SET #{brick_target_core_temp.name} = #{maximum_brick_temp.name}
@@ -733,18 +734,17 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
     SET #{atc_discharging_auth.name} = 0
   ENDIF
 
-	SET #{cap_max_act.name} = #{mass_Flow_Rate}*#{cp_int_var.name}*(c1 * (#{brick_init_temp.name} ^ 2) + c2 * #{brick_init_temp.name} - c3)
+	SET hw_cp = #{cp_int_var.name}
+	SET hw_rho = #{rho_int_var.name}
+	SET #{tout_max_act.name} = 95.0
+	SET Temp_Max = (#{tout_max_act.name} - #{tin_int_var.name}) * (#{mass_Flow_Rate} * hw_cp) !set the maximum loading capacity based on max temperature for ETS internal loop (1.86)
+	SET MaximumLoadingCapacity = #{mass_Flow_Rate} * #{cp_int_var.name} * (c1 * (#{brick_init_temp.name} ^ 2) + c2 * #{brick_init_temp.name} - c3) !actual max based on brick temp
+	SET #{cap_max_act.name} = #{atc_discharging_auth.name} * (@MIN MaximumLoadingCapacity Temp_Max) !final max capacity considering discharging authorization, brick temperature and max temperature limit
 	SET #{maximum_loading_cap.name} = #{cap_max_act.name}
 	SET #{cap_opt_act.name} = #{cap_max_act.name}
 	SET #{max_brick_heating_capacity.name} = #{cap_max_act.name}
 	SET #{load_req_ets.name} = #{load_int_var.name}
 
-	SET hw_cp = #{cp_int_var.name}
-  SET hw_rho = #{rho_int_var.name}
-
-
-	SET #{tout_max_act.name} = 100.0
-	IF (#{load_int_var.name} <= 0)
   	SET #{mdot_req_act.name} = 0
   	SET #{storage_heating_pwr.name} = 0
   	SET #{tout_act.name} = #{tin_int_var.name}
