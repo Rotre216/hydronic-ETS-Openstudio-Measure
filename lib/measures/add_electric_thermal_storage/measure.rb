@@ -675,7 +675,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 
 	SET #{systimestep.name} = SystemTimeStep
 	SET #{prevtimestependtime.name} = CurrentTime
-	SEt #{prevtimestepbegintime.name} = CurrentTime - SystemTimeStep
+	SET #{prevtimestepbegintime.name} = CurrentTime - SystemTimeStep
 	
 	#{reset_reserved}
 	SET pfacility = @Trendaverage #{elec_demand_trend.name} 1
@@ -730,7 +730,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	SET c3 = 0.188
   SET #{atc_discharging_auth.name} = #{aut_dischar_sen.name}
   SET Tliminf = 93
-  IF #{brick_init_temp.name} <=Tliminf
+  IF #{brick_init_temp.name} <= Tliminf
     SET #{atc_discharging_auth.name} = 0
   ENDIF
 
