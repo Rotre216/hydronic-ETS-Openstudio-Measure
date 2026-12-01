@@ -205,6 +205,14 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
       return false
     end
 
+	# Reject device names containing underscores: the "SimETS_<name>_" prefix
+	# to ensure that the "SimETS_<name>_" prefix remains unambiguous.
+	atc_name = runner.getStringArgumentValue('atc_name', user_arguments)
+	if atc_name.include?('_')
+		runner.registerError("Device name '#{atc_name}' must not contain underscores ('_'). Please choose another name.")
+		return false
+  end
+
 	# The following code fixes the issue of EMS objects being orphaned after deletion of a PCUD object previously added by this measure.
 	pcud_initProgram_found = false
 	model.getObjectsByName("PCUD_InitProgram",false).each do |object|
@@ -266,16 +274,19 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 		end
 	end
 
-	if !etsobjectnames.empty?
-		list_of_ets_ems_variables.each do |var|
-			parts = var.name.to_s.split(/_/, 3)
-			etsobjectnames.each do |name|
-				if name == "#{parts[0]}_#{parts[1]}"
-					runner.registerInfo("The EMS variable #{var.name} is associated with an ETS object existant in the model")
-				else
-					runner.registerInfo("The EMS variable #{var.name} is not associated with an ETS object existant in the model. It is an orphaned object and will be deleted")
-					var.remove
-				end
+	if !etsobjectnames.empty? # is executed only if etsobjectnames is not empty
+		list_of_ets_ems_variables.each do |var| # applies action for each variable in list_of_ets_ems_variables
+			var_name = var.name.to_s
+			belongs_to_existing_ets = etsobjectnames.any? do |ets_name|
+				# check that at least one of etsobjectnames matches var_name
+				var_name == ets_name || var_name.start_with?("#{ets_name}_") # this includes cases where the name includes _
+			end
+
+			if belongs_to_existing_ets
+				runner.registerInfo("The EMS variable #{var.name} is associated with an ETS object existant in the model")
+			else
+				runner.registerInfo("The EMS variable #{var.name} is not associated with any ETS object existant in the model. It is an orphaned object and will be deleted")
+				var.remove # deletes the orphaned EMS variable
 			end
 		end
 	else
