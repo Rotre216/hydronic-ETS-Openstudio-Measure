@@ -554,6 +554,11 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	prevtimestepbegintime = OpenStudio::Model::EnergyManagementSystemGlobalVariable.new(model, "#{my_atc.name}_PreviousTimeStepBeginTime")
 	max_cap_actuator_var = OpenStudio::Model::EnergyManagementSystemGlobalVariable.new(model, "#{my_atc.name}_MaximumLoadingCapacity")
 
+  #create P_ETS_reserved only only if it does not already exist
+	if model.getObjectsByName("SimETS_P_ETS_reserved", false).empty?
+	  OpenStudio::Model::EnergyManagementSystemGlobalVariable.new(model, "SimETS_P_ETS_reserved")
+	end
+
   #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
 	                                                                                                  # create trend variables
   #-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------#
@@ -643,6 +648,11 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 
 	simprogram = OpenStudio::Model::EnergyManagementSystemProgram.new(model)
     simprogram.setName("#{my_atc.name}_SimATCThermElectModel")
+  all_ets_names = etsobjectnames + [my_atc.name.to_s]
+  patc_sum_expression = all_ets_names.map { |ets_name| "@TrendValue #{ets_name}_patc_trend 1" }.join(" + ")
+  #generate P_ETS_reserved only for the first ETS implementation
+  reset_reserved = counter == 0 ? "SET SimETS_P_ETS_reserved = 0" : ""
+
     body = <<-EMS
 	SET initial_temp_of_last_iteration = #{brick_init_temp.name}
 	SET final_temp_of_last_iteration = #{average_brick_temp.name}
@@ -666,13 +676,14 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	SET #{prevtimestependtime.name} = CurrentTime
 	SEt #{prevtimestepbegintime.name} = CurrentTime - SystemTimeStep
 	
+	#{reset_reserved}
 	SET pfacility = @Trendaverage #{elec_demand_trend.name} 1
-	SET patc = @Trendaverage #{elec_cons_trend.name} 1
-	
-	SET #{building_power_dmd.name} = pfacility - patc
+	SET patc_sum = #{patc_sum_expression}
+	SET pnonets = pfacility - patc_sum
+	SET #{building_power_dmd.name} = pnonets
 	
 	SET #{maximum_building_power.name} = #{p_max_sen.name}
-	SET #{available_charging_power.name} = #{maximum_building_power.name} - #{building_power_dmd.name}
+	SET #{available_charging_power.name} = #{maximum_building_power.name} - #{building_power_dmd.name} - SimETS_P_ETS_reserved
 	SET alphaavail = #{available_charging_power.name}/#{atc_nameplate_power.name}
 	IF #{available_charging_power.name} > 0
 	   SET  #{cont_output_init.name} =@MIN 1 alphaavail
@@ -754,6 +765,7 @@ class AddCentralElectricThermalStorageV2 < OpenStudio::Measure::ModelMeasure
 	ENDIF
 
 	SET #{average_brick_temp.name} = #{brick_init_temp.name} + (SystemTimeStep * 3600)/(#{brick_core_mass.name}*#{brick_specific_heat.name}) * (#{storage_electric_pwr.name} - #{storage_heating_pwr.name} - #{storage_loss_pwr.name})
+	SET SimETS_P_ETS_reserved = SimETS_P_ETS_reserved + #{storage_electric_pwr.name} !update reserved power for the electric thermal storage
   EMS
   simprogram.setBody(body)
 	simpcm = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(model)
